@@ -1,12 +1,9 @@
 const BET_PREFIX = "pbvs";
-const DEFAULT_BET_WINDOW = 60 * 1000;
-const DEFAULT_RESOLVE_WINDOW = 30 * 60 * 1000;
+const BET_WINDOW = 60 * 1000;
+const RESOLVE_WINDOW = 30 * 60 * 1000;
 
 module.exports = (bot) => {
   const { vars: x, fb } = bot.PB;
-  const betWindow = Number(process.env.VS_BET_WINDOW_MS) || DEFAULT_BET_WINDOW;
-  const resolveWindow =
-    Number(process.env.VS_RESOLVE_WINDOW_MS) || DEFAULT_RESOLVE_WINDOW;
 
   // Active matches are kept in memory. They only live for a few minutes.
   const matches = new Map();
@@ -226,7 +223,7 @@ module.exports = (bot) => {
     match.status = "closed";
     match.expireTimer = setTimeout(() => {
       expireMatch(match).catch((e) => console.error(e));
-    }, resolveWindow);
+    }, RESOLVE_WINDOW);
 
     try {
       await bot.editMessage(
@@ -714,7 +711,7 @@ module.exports = (bot) => {
         initiatorId,
         opponentId,
         status: "open",
-        closesAt: Date.now() + betWindow,
+        closesAt: Date.now() + BET_WINDOW,
         bets: new Map(),
         reports: new Map(),
         timer: null,
@@ -735,7 +732,7 @@ module.exports = (bot) => {
       match.messageId = board.id;
       match.timer = setTimeout(() => {
         closeBetting(match).catch((e) => console.error(e));
-      }, betWindow);
+      }, BET_WINDOW);
     },
   });
 
