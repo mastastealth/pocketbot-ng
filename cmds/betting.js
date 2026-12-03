@@ -1,5 +1,5 @@
 const BET_PREFIX = "pbvs";
-const BET_WINDOW = 60 * 1000;
+const BET_WINDOW = 2 * 60 * 1000;
 const RESOLVE_WINDOW = 30 * 60 * 1000;
 
 module.exports = (bot) => {
@@ -54,6 +54,19 @@ module.exports = (bot) => {
     return truncate(rows.join("\n") || "_No bets_", 950);
   }
 
+  function betField(match, side) {
+    const userId = side === "a" ? match.initiatorId : match.opponentId;
+    const value = `${mention(userId)}\n${betList(match, side)}\n**Pool:** ${wip(
+      betTotal(match, side)
+    )}`;
+
+    return {
+      name: `Bets on ${nameOf(userId)} (${oddsString(match, side)})`,
+      value: truncate(value, 1024),
+      inline: true,
+    };
+  }
+
   function reportText(match, userId) {
     const claim = match.reports.get(userId);
 
@@ -61,21 +74,38 @@ module.exports = (bot) => {
     return claim === "won" ? "says they won" : "says they lost";
   }
 
-  function betButtons(match, disabled = false) {
+  function betButtons(match) {
     return [
       {
         type: 2,
         style: 1,
         label: truncate(`Bet on ${sideName(match, "a")}`, 80),
         custom_id: `${BET_PREFIX}:bet:${match.id}:a`,
-        disabled,
       },
       {
         type: 2,
         style: 2,
         label: truncate(`Bet on ${sideName(match, "b")}`, 80),
         custom_id: `${BET_PREFIX}:bet:${match.id}:b`,
-        disabled,
+      },
+    ];
+  }
+
+  function reportButtons(match, current) {
+    return [
+      {
+        type: 2,
+        style: 3,
+        label: "I won",
+        custom_id: `${BET_PREFIX}:report:${match.id}:won`,
+        disabled: current === "won",
+      },
+      {
+        type: 2,
+        style: 4,
+        label: "I lost",
+        custom_id: `${BET_PREFIX}:report:${match.id}:lost`,
+        disabled: current === "lost",
       },
     ];
   }
@@ -86,11 +116,18 @@ module.exports = (bot) => {
     const closeTs = Math.floor(match.closesAt / 1000);
 
     return {
-      content: `:crossed_swords: ${a} has challenged ${b}!\n\n**Place your bets!** Use the buttons below to wager ${x.emojis.wip} on who will win. Betting closes <t:${closeTs}:R> (<t:${closeTs}:T>). Anyone except the two players can bet, and your max wager is your current WIP balance.`,
+      content: `:crossed_swords: ${a} has challenged ${b}!\n\n**Place your bets!** Click the button below to wager ${x.emojis.wip} on who will win. Betting closes <t:${closeTs}:R> (<t:${closeTs}:T>). Anyone except the two players can bet, and your max wager is your current WIP balance.`,
       components: [
         {
           type: 1,
-          components: betButtons(match),
+          components: [
+            {
+              type: 2,
+              style: 1,
+              label: "Place a bet",
+              custom_id: `${BET_PREFIX}:betmenu:${match.id}`,
+            },
+          ],
         },
       ],
     };
@@ -104,27 +141,15 @@ module.exports = (bot) => {
     return {
       content: `:crossed_swords: ${a} vs ${b} - **betting is closed!**\nTotal pool: ${wip(
         total
-      )}. ${a} and ${b}, **both of you** must report the result using the buttons below.`,
+      )}. ${a} and ${b}, **both of you** must report the result using the **Report result** button below.`,
       embed: {
         title: "Betting closed",
         color: 5793266,
         description:
           "Odds are parimutuel: the winning side splits the losing side's pool.",
         fields: [
-          {
-            name: `Bets on ${a} (${oddsString(match, "a")})`,
-            value: `${betList(match, "a")}\n**Pool:** ${wip(
-              betTotal(match, "a")
-            )}`,
-            inline: true,
-          },
-          {
-            name: `Bets on ${b} (${oddsString(match, "b")})`,
-            value: `${betList(match, "b")}\n**Pool:** ${wip(
-              betTotal(match, "b")
-            )}`,
-            inline: true,
-          },
+          betField(match, "a"),
+          betField(match, "b"),
           {
             name: "Reports",
             value: `${a}: ${reportText(match, match.initiatorId)}\n${b}: ${reportText(
@@ -137,22 +162,12 @@ module.exports = (bot) => {
       components: [
         {
           type: 1,
-          components: betButtons(match, true),
-        },
-        {
-          type: 1,
           components: [
             {
               type: 2,
-              style: 3,
-              label: "I won",
-              custom_id: `${BET_PREFIX}:report:${match.id}:won`,
-            },
-            {
-              type: 2,
-              style: 4,
-              label: "I lost",
-              custom_id: `${BET_PREFIX}:report:${match.id}:lost`,
+              style: 1,
+              label: "Report result",
+              custom_id: `${BET_PREFIX}:reportmenu:${match.id}`,
             },
           ],
         },
@@ -363,39 +378,43 @@ module.exports = (bot) => {
     return null;
   }
 
-  async function handleBet(action, match, side) {
+  async function bettorCheck(action, match) {
     const userId = action.member?.id;
 
     if (match.status !== "open" || Date.now() >= match.closesAt) {
-      return action.createMessage({
+      await action.createMessage({
         content: "Betting for this match has closed.",
         flags: 64,
       });
+      return null;
     }
 
     if (userId === match.initiatorId || userId === match.opponentId) {
-      return action.createMessage({
+      await action.createMessage({
         content: "The two players can't bet on their own match.",
         flags: 64,
       });
+      return null;
     }
 
     const existing = match.bets.get(userId);
 
     if (existing) {
-      return action.createMessage({
+      await action.createMessage({
         content: `You already bet ${wip(existing.amount)} on ${mention(
           existing.side === "a" ? match.initiatorId : match.opponentId
         )}. One bet per person.`,
         flags: 64,
       });
+      return null;
     }
 
     if (!fb.db) {
-      return action.createMessage({
+      await action.createMessage({
         content: "The WIP ledger is offline right now, so betting is unavailable.",
         flags: 64,
       });
+      return null;
     }
 
     let balance;
@@ -404,18 +423,47 @@ module.exports = (bot) => {
       balance = (await fb.getProp(userId, "currency")) || 0;
     } catch (e) {
       console.error("Failed to read VS bettor balance", e);
-      return action.createMessage({
+      await action.createMessage({
         content: "I couldn't read your WIP balance. Try again in a moment.",
         flags: 64,
       });
+      return null;
     }
 
     if (balance <= 0) {
-      return action.createMessage({
+      await action.createMessage({
         content: `You don't have any ${x.emojis.wip} to bet.`,
         flags: 64,
       });
+      return null;
     }
+
+    return { userId, balance };
+  }
+
+  async function handleBetMenu(action, match) {
+    const check = await bettorCheck(action, match);
+
+    if (!check) return;
+
+    return action.createMessage({
+      content: `Who do you think will win? Your max wager is ${wip(
+        check.balance
+      )}.`,
+      components: [
+        {
+          type: 1,
+          components: betButtons(match),
+        },
+      ],
+      flags: 64,
+    });
+  }
+
+  async function handleBet(action, match, side) {
+    const check = await bettorCheck(action, match);
+
+    if (!check) return;
 
     return action.createModal({
       title: truncate(`Bet on ${sideName(match, side)}`, 45),
@@ -427,11 +475,11 @@ module.exports = (bot) => {
             {
               type: 4,
               custom_id: "amount",
-              label: truncate(`Wager (max ${balance} WIP)`, 45),
+              label: truncate(`Wager (max ${check.balance} WIP)`, 45),
               style: 1,
               min_length: 1,
               max_length: 9,
-              placeholder: `1 - ${balance}`,
+              placeholder: `1 - ${check.balance}`,
               required: true,
             },
           ],
@@ -524,12 +572,19 @@ module.exports = (bot) => {
 
       match.bets.set(userId, { amount, side });
 
-      return action.createMessage({
-        content: `Bet placed: ${wip(amount)} on ${mention(
-          side === "a" ? match.initiatorId : match.opponentId
-        )} to win. Good luck!`,
-        flags: 64,
-      });
+      const success = `Bet placed: ${wip(amount)} on ${mention(
+        side === "a" ? match.initiatorId : match.opponentId
+      )} to win. Good luck!`;
+
+      try {
+        return await action.editParent({ content: success, components: [] });
+      } catch (e) {
+        console.error("Failed to update VS bet menu", e);
+        if (action.acknowledged) {
+          return action.createFollowup({ content: success, flags: 64 });
+        }
+        return action.createMessage({ content: success, flags: 64 });
+      }
     } catch (e) {
       console.error("Failed to place VS bet", e);
       return action.createMessage({
@@ -542,7 +597,7 @@ module.exports = (bot) => {
     }
   }
 
-  async function handleResult(action, match, claim) {
+  async function handleReportMenu(action, match) {
     const userId = action.member?.id;
     const isInitiator = userId === match.initiatorId;
     const isOpponent = userId === match.opponentId;
@@ -568,6 +623,57 @@ module.exports = (bot) => {
       });
     }
 
+    const current = match.reports.get(userId);
+
+    return action.createMessage({
+      content: current
+        ? `You currently reported **I ${current}**. Pick the other option to change it.`
+        : "How did the match go?",
+      components: [
+        {
+          type: 1,
+          components: reportButtons(match, current),
+        },
+      ],
+      flags: 64,
+    });
+  }
+
+  async function handleReport(action, match, claim) {
+    const userId = action.member?.id;
+    const isInitiator = userId === match.initiatorId;
+    const isOpponent = userId === match.opponentId;
+
+    if (!isInitiator && !isOpponent) {
+      return action.createMessage({
+        content: "Only the two players in this match can report the result.",
+        flags: 64,
+      });
+    }
+
+    if (match.status === "open") {
+      return action.createMessage({
+        content: "Betting is still open. Wait for the timer to finish.",
+        flags: 64,
+      });
+    }
+
+    if (match.status !== "closed") {
+      return action.createMessage({
+        content: "This match has already been settled.",
+        flags: 64,
+      });
+    }
+
+    const previous = match.reports.get(userId);
+
+    if (previous === claim) {
+      return action.editParent({
+        content: `You already reported **I ${claim}**.`,
+        components: [],
+      });
+    }
+
     match.reports.set(userId, claim);
 
     const initiatorClaim = match.reports.get(match.initiatorId);
@@ -587,7 +693,7 @@ module.exports = (bot) => {
         ? "You both reported the same result for yourselves. Only one of you can win, so please agree and report again."
         : `Report recorded. Waiting for ${mention(otherId)} to report.`;
 
-      await action.createMessage({ content, flags: 64 });
+      await action.editParent({ content, components: [] });
 
       try {
         await bot.editMessage(
@@ -602,7 +708,11 @@ module.exports = (bot) => {
       return;
     }
 
-    await action.deferUpdate();
+    await action.editParent({
+      content: "Both players agree. Settling payouts...",
+      components: [],
+    });
+
     const result = await settle(match, winnerSide);
 
     if (result.alreadySettled) {
@@ -634,8 +744,10 @@ module.exports = (bot) => {
       });
     }
 
+    if (kind === "betmenu") return handleBetMenu(action, match);
     if (kind === "bet") return handleBet(action, match, side);
-    if (kind === "report") return handleResult(action, match, side);
+    if (kind === "reportmenu") return handleReportMenu(action, match);
+    if (kind === "report") return handleReport(action, match, side);
   }
 
   bot.PB.interactions.components[BET_PREFIX] = handleComponent;
