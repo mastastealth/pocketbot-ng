@@ -54,6 +54,19 @@ module.exports = (bot) => {
     return truncate(rows.join("\n") || "_No bets_", 950);
   }
 
+  function betField(match, side) {
+    const userId = side === "a" ? match.initiatorId : match.opponentId;
+    const value = `${mention(userId)}\n${betList(match, side)}\n**Pool:** ${wip(
+      betTotal(match, side)
+    )}`;
+
+    return {
+      name: `Bets on ${nameOf(userId)} (${oddsString(match, side)})`,
+      value: truncate(value, 1024),
+      inline: true,
+    };
+  }
+
   function reportText(match, userId) {
     const claim = match.reports.get(userId);
 
@@ -111,20 +124,8 @@ module.exports = (bot) => {
         description:
           "Odds are parimutuel: the winning side splits the losing side's pool.",
         fields: [
-          {
-            name: `Bets on ${a} (${oddsString(match, "a")})`,
-            value: `${betList(match, "a")}\n**Pool:** ${wip(
-              betTotal(match, "a")
-            )}`,
-            inline: true,
-          },
-          {
-            name: `Bets on ${b} (${oddsString(match, "b")})`,
-            value: `${betList(match, "b")}\n**Pool:** ${wip(
-              betTotal(match, "b")
-            )}`,
-            inline: true,
-          },
+          betField(match, "a"),
+          betField(match, "b"),
           {
             name: "Reports",
             value: `${a}: ${reportText(match, match.initiatorId)}\n${b}: ${reportText(
