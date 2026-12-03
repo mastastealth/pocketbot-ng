@@ -1,5 +1,5 @@
 const BET_PREFIX = "pbvs";
-const BET_WINDOW = 60 * 1000;
+const BET_WINDOW = 2 * 60 * 1000;
 const RESOLVE_WINDOW = 30 * 60 * 1000;
 
 module.exports = (bot) => {
