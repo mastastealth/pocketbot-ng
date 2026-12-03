@@ -30,6 +30,8 @@ bot.PB = {
   slashCmd: {},
   slashCmds: [],
   extra: {},
+  // Prefix -> handler maps for slash command components/modals
+  interactions: { components: {}, modals: {} },
 };
 
 bot.PB.helpers = require("./core/helpers")(bot);
@@ -61,6 +63,12 @@ bot.on("interactionCreate", (action) => {
 
   if (action instanceof Eris.ComponentInteraction) {
     const id = action.data.custom_id;
+    const componentHandler = Object.entries(
+      bot.PB.interactions.components
+    ).find(([prefix]) => id.startsWith(prefix));
+
+    if (componentHandler) return componentHandler[1](action);
+
     const mem = bot.guilds.get(vars.chan).members.get(member.user.id);
 
     // Update message when passing to commands
@@ -121,6 +129,15 @@ bot.on("interactionCreate", (action) => {
     bot.PB.extra = {};
   }
 
+  if (action instanceof Eris.ModalSubmitInteraction) {
+    const id = action.data.custom_id;
+    const modalHandler = Object.entries(bot.PB.interactions.modals).find(
+      ([prefix]) => id.startsWith(prefix)
+    );
+
+    if (modalHandler) return modalHandler[1](action);
+  }
+
   if (action instanceof Eris.CommandInteraction) {
     const id = action.data.name;
 
@@ -158,6 +175,7 @@ bot.on("messageCreate", async (msg) => {
 const tourney = require("./cmds/tourney")(bot);
 const admin = require("./cmds/admin")(bot);
 const bank = require("./cmds/bank")(bot);
+const betting = require("./cmds/betting")(bot);
 const other = require("./cmds/other")(bot);
 const info = require("./cmds/info")(bot);
 
@@ -165,6 +183,7 @@ try {
   tourney.register();
   admin.register();
   bank.register();
+  betting.register();
   info.register();
   // TODO - quotes.register();
   other.register();
