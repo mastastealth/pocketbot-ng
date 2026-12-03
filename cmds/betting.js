@@ -1,6 +1,6 @@
 const BET_PREFIX = "pbvs";
 const DEFAULT_BET_WINDOW = 60 * 1000;
-const DEFAULT_RESOLVE_WINDOW = 60 * 60 * 1000;
+const DEFAULT_RESOLVE_WINDOW = 30 * 60 * 1000;
 
 module.exports = (bot) => {
   const { vars: x, fb } = bot.PB;
@@ -89,7 +89,7 @@ module.exports = (bot) => {
     const closeTs = Math.floor(match.closesAt / 1000);
 
     return {
-      content: `:crossed_swords: ${a} has challenged ${b}!\n\n**Place your bets!** Use the buttons below to wager ${x.emojis.wip} on who will win. Betting closes <t:${closeTs}:R>. Anyone except the two players can bet, and your max wager is your current WIP balance.`,
+      content: `:crossed_swords: ${a} has challenged ${b}!\n\n**Place your bets!** Use the buttons below to wager ${x.emojis.wip} on who will win. Betting closes <t:${closeTs}:R> (<t:${closeTs}:T>). Anyone except the two players can bet, and your max wager is your current WIP balance.`,
       components: [
         {
           type: 1,
